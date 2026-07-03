@@ -61,6 +61,50 @@ def health():
     return {"status": "ok", "service": "jalpatra-lake-intelligence"}
 
 
+@app.get("/api/lakes/search")
+def lakes_search(q: str = "", limit: int = 10):
+    """Global lake geocoder via OSM Nominatim, biased to India."""
+    if not q or not q.strip():
+        return {"query": q, "results": []}
+    import requests as _rq
+    try:
+        r = _rq.get(
+            "https://nominatim.openstreetmap.org/search",
+            params={
+                "q": q.strip(),
+                "format": "json",
+                "addressdetails": 1,
+                "limit": limit,
+                "countrycodes": "in",
+            },
+            headers={"User-Agent": "JAL-PATRA/1.0 (lake-intelligence)"},
+            timeout=8,
+        )
+        r.raise_for_status()
+        items = r.json() or []
+    except Exception as exc:
+        logger.warning("nominatim failed: %s", exc)
+        items = []
+
+    results = []
+    for it in items:
+        addr = it.get("address", {}) or {}
+        state = addr.get("state") or addr.get("state_district") or addr.get("region") or ""
+        display = it.get("display_name", "")
+        # Prefer short name (first comma segment)
+        short = display.split(",")[0].strip() if display else q
+        results.append({
+            "name": short,
+            "state": state or "India",
+            "lat": float(it.get("lat")),
+            "lng": float(it.get("lon")),
+            "display": display,
+            "type": it.get("type") or it.get("class") or "",
+            "importance": it.get("importance"),
+        })
+    return {"query": q, "results": results}
+
+
 @app.get("/api/")
 def root():
     return {"service": "JAL·PATRA Lake Intelligence API", "status": "ok"}

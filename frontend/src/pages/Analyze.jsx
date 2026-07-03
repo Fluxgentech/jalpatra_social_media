@@ -20,6 +20,8 @@ const AI_STEPS = [
 export default function Analyze() {
   const navigate = useNavigate();
   const [lakeName, setLakeName] = useState("");
+  const [suggestions, setSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [point, setPoint] = useState(null);
   const [validation, setValidation] = useState(null);
   const [boundary, setBoundary] = useState(null); // GeoJSON
@@ -33,6 +35,25 @@ export default function Analyze() {
     const id = setInterval(() => setStepIdx(i => (i + 1) % AI_STEPS.length), 1600);
     return () => clearInterval(id);
   }, [phase]);
+
+  // Load default suggestions on mount — none (global search needs a query)
+  useEffect(() => { setSuggestions([]); }, []);
+
+  // Debounced search — hit Nominatim via backend
+  useEffect(() => {
+    if (!lakeName || lakeName.trim().length < 3) { setSuggestions([]); return; }
+    const t = setTimeout(() => {
+      fetch(`${process.env.REACT_APP_BACKEND_URL}/api/lakes/search?q=${encodeURIComponent(lakeName)}&limit=10`)
+        .then(r => r.json()).then(d => setSuggestions(d.results || [])).catch(() => {});
+    }, 350);
+    return () => clearTimeout(t);
+  }, [lakeName]);
+
+  const pickSuggestion = (lake) => {
+    setLakeName(lake.name);
+    setShowSuggestions(false);
+    handleMapClick({ lat: lake.lat, lng: lake.lng });
+  };
 
   const handleMapClick = async (latlng) => {
     if (phase === "analyzing") return;
@@ -137,18 +158,40 @@ export default function Analyze() {
             </p>
           </div>
 
-          <div className="border border-[#E3E0D8] bg-white p-4">
-            <label className="font-mono text-[10px] uppercase tracking-widest text-[#8E9287]">Lake name (optional)</label>
+          <div className="border border-[#E3E0D8] bg-white p-4 relative">
+            <label className="font-mono text-[10px] uppercase tracking-widest text-[#8E9287]">Search a lake or type a name</label>
             <div className="mt-2 flex items-center gap-2 border border-[#E3E0D8] px-3">
               <Search className="w-4 h-4 text-[#8E9287]" strokeWidth={1.5} />
               <input
                 data-testid="lake-name-input"
                 value={lakeName}
-                onChange={(e) => setLakeName(e.target.value)}
-                placeholder="e.g. Powai Lake"
+                onChange={(e) => { setLakeName(e.target.value); setShowSuggestions(true); }}
+                onFocus={() => setShowSuggestions(true)}
+                onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+                placeholder="e.g. Powai, Dal, Chilika…"
                 className="flex-1 py-3 bg-transparent outline-none text-[#1C3326]"
               />
             </div>
+            {showSuggestions && suggestions.length > 0 && (
+              <div data-testid="lake-suggestions" className="absolute left-0 right-0 top-full mt-1 border border-[#E3E0D8] bg-white max-h-72 overflow-y-auto z-30 shadow-lg">
+                {suggestions.map((l) => (
+                  <button
+                    key={`${l.name}-${l.lat}-${l.lng}`}
+                    data-testid={`suggestion-${l.name.replace(/\s+/g, "-").toLowerCase()}`}
+                    onMouseDown={(e) => { e.preventDefault(); pickSuggestion(l); }}
+                    className="w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-[#F7F5F0] border-b border-[#E3E0D8] last:border-0"
+                  >
+                    <MapPin className="w-4 h-4 mt-0.5 text-[#5B7A5D]" strokeWidth={1.5} />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium text-[#1C3326] truncate">{l.name}</div>
+                      <div className="font-mono text-[10px] uppercase text-[#8E9287] tracking-widest truncate">
+                        {l.state}{l.type ? ` · ${l.type}` : ""}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {phase === "validating" && (
