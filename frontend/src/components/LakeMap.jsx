@@ -1,7 +1,6 @@
 import React, { useEffect } from "react";
 import L from "leaflet";
-import { MapContainer, TileLayer, Marker, Polygon, useMapEvents, useMap } from "react-leaflet";
-import "leaflet/dist/leaflet.css";
+import { MapContainer, TileLayer, Marker, Polygon, useMapEvents, useMap } from "react-leaflet";import "leaflet/dist/leaflet.css";
 
 // Fix default marker icons in Leaflet + webpack
 delete L.Icon.Default.prototype._getIconUrl;
@@ -37,7 +36,7 @@ function Recenter({ center }) {
   return null;
 }
 
-export default function LakeMap({ center, marker, polygon, mode, onMapClick }) {
+export default function LakeMap({ center, marker, polygon, mode, onMapClick, sentinelTileUrl }) {
   return (
     <MapContainer
       data-testid="lake-map"
@@ -50,6 +49,14 @@ export default function LakeMap({ center, marker, polygon, mode, onMapClick }) {
         attribution='&copy; OpenStreetMap contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
+      {sentinelTileUrl && (
+        <TileLayer
+          key={sentinelTileUrl}
+          attribution='Sentinel-2 · Copernicus'
+          url={sentinelTileUrl}
+          opacity={0.75}
+        />
+      )}
       <Recenter center={center} />
       <ClickHandler mode={mode} onMapClick={onMapClick} />
       {marker && <Marker position={[marker.lat, marker.lng]} icon={PinIcon} />}
