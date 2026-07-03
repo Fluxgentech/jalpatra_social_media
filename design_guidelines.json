@@ -1,0 +1,92 @@
+{
+  "project_domain": "Environmental Earth-Observation Platform",
+  "theme": "Light",
+  "archetype": "1 (Organic & Earthy)",
+  "core_concept": "Fusing scientific satellite telemetry with earthy, natural palettes to create an authoritative yet accessible tool.",
+  "colors": {
+    "background": {
+      "main": "#F7F5F0",
+      "surface": "#FFFFFF",
+      "glass": "rgba(255, 255, 255, 0.7)"
+    },
+    "text": {
+      "primary": "#1C3326",
+      "secondary": "#5B7A5D",
+      "muted": "#8E9287"
+    },
+    "brand": {
+      "primary": "#1C3326",
+      "accent": "#C85A3C",
+      "success": "#5B7A5D",
+      "water_blue": "#7BA8C2",
+      "warning": "#E8A365"
+    },
+    "border": "#E3E0D8"
+  },
+  "typography": {
+    "headings": {
+      "family": "'Chivo', sans-serif",
+      "import_url": "https://fonts.googleapis.com/css2?family=Chivo:wght@300;400;700;900&display=swap",
+      "rules": "Use font-black (900) for H1 hero, tracking-tighter. NO Inter."
+    },
+    "body": {
+      "family": "'IBM Plex Sans', sans-serif",
+      "import_url": "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap",
+      "rules": "Clean, highly legible. leading-relaxed."
+    },
+    "mono": {
+      "family": "'IBM Plex Mono', monospace",
+      "import_url": "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap",
+      "rules": "MANDATORY for data labels, chart axes, and coordinates."
+    }
+  },
+  "layout_and_spacing": {
+    "landing_page": "Bento Grid Mode A (Tetris Grid). Wide gaps (gap-8). Asymmetrical layout.",
+    "report_dashboard": "Bento Grid Mode B (Control Room). Dense, data-heavy grid. grid-cols-1 md:grid-cols-3 lg:grid-cols-4. gap-6.",
+    "spacing_scale": "Use generous internal padding for cards (p-6 or p-8) to prevent text collision."
+  },
+  "surface_strategies": {
+    "cards": "Flat solid backgrounds (bg-white) with 1px border (#E3E0D8). NO heavy drop shadows. Subtle -translate-y-1 on hover.",
+    "header": "Crystal Glass: backdrop-blur-xl bg-white/70 with border-b border-[#E3E0D8].",
+    "map_container": "Grid Borders: Sharp edges, no rounded corners. Exposed technical skeleton."
+  },
+  "interactive_and_motion": {
+    "hover_states": "Explicitly set hover text colors. Example: hover:bg-[#C85A3C] hover:text-white.",
+    "loading_state": "AI Processing Screen: Terminal/Retro-futurist aesthetic. Mono font. 'Analyzing 5 years of satellite imagery...' with a pulsing text effect."
+  },
+  "components": {
+    "charts": "Recharts. Use brand palette for lines/bars. Minimal grid lines.",
+    "map": "react-leaflet. Center on India. Implement drawing controls for the manual grid-box boundary.",
+    "shadcn_overrides": "Override border-radius to rounded-none or rounded-sm. Change primary colors to #1C3326."
+  },
+  "media": {
+    "images": [
+      {
+        "category": "hero_background",
+        "url": "https://images.unsplash.com/photo-1497436072909-60f360e1d4b1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1ODR8MHwxfHNlYXJjaHwxfHxhZXJpYWwlMjBsYWtlJTIwbGFuZHNjYXBlfGVufDB8fHx8MTc4MzA1MjIwN3ww&ixlib=rb-4.1.0&q=85",
+        "description": "Aerial lake view. Apply overlay: bg-black/40 or gradient for text contrast."
+      },
+      {
+        "category": "texture_overlay",
+        "url": "https://images.unsplash.com/photo-1732783384071-0cdb7bbbad94?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDJ8MHwxfHNlYXJjaHwxfHx0b3BvZ3JhcGhpYyUyMG1hcCUyMHRleHR1cmV8ZW58MHx8fHwxNzgzMDUyMjA2fDA&ixlib=rb-4.1.0&q=85",
+        "description": "Topographic map texture. Use as a subtle background element at low opacity (e.g., opacity-10)."
+      }
+    ],
+    "icons": "lucide-react. Stroke width 1.5."
+  },
+  "accessibility_and_testing": {
+    "testing": "All interactive elements MUST have data-testid attributes (e.g., data-testid='analyze-lake-btn', data-testid='download-pdf', data-testid='map-container').",
+    "contrast": "Strict APCA/WCAG AA adherence. Avoid pure black/white, use tinted neutrals."
+  },
+  "instructions_to_main_agent": [
+    "Build a Landing Page using pure HTML/Tailwind for the structure, displaying a large Hero section with the 'hero_background' image.",
+    "Implement a free-text search bar for 'Indian Lakes' below the hero.",
+    "Integrate 'react-leaflet' to render a map. Allow users to select a location and draw a grid-based polygon boundary.",
+    "Build an AI Loading sequence that says 'Analyzing 5 years of satellite data using Claude Sonnet 4.5...'.",
+    "Build the Report Dashboard utilizing Shadcn components and Recharts. Include: 1) Surface Area Trend, 2) Quality Trend, 3) Weed Level Trend, 4) AI Health Gauge, 5) Before/After comparison placeholder, 6) AI Insights & Actions.",
+    "Include buttons to download the report as PDF and share to social media.",
+    "Use Chivo for headings, IBM Plex Sans for body, and IBM Plex Mono for charts/metrics.",
+    "DO NOT use Inter or standard SaaS looks. Follow the Organic & Earthy archetype colors explicitly.",
+    "CRITICAL: Add data-testid to every button, input, chart container, and map interactive element."
+  ]
+}
