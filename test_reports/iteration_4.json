@@ -1,0 +1,24 @@
+{
+  "summary": "Bug-fix verification after removing @react-three/fiber + Terrain3D. Report page loads cleanly - no ReactSharedInternals/ReactCurrentOwner crash, no 'Compiled with problems' overlay, 0 pageerror events. Bathymetry card populates Max depth 13.0 m + Volume 4.39 MCM + Hypsometric line chart. Water-history card populates months=57, method=ndwi_derived. Landing hero-cta-analyze and Analyze btn-run-analysis both present. Regression check: 3D placeholder removed cleanly; 2D charts render.",
+  "tested_scope": ["frontend", "integration"],
+  "passed": [
+    "Report page /report/1ee57742-fac0-4ac9-8ddb-831fb12084c9 loads with 0 JS errors",
+    "No webpack-dev-server-client-overlay iframe (no compile errors)",
+    "No 'ReactSharedInternals' or 'ReactCurrentOwner' text on page",
+    "Bathymetry stats: Max depth = 13.0 m, Volume = 4.39 MCM (matches spec)",
+    "Hypsometric SVG line chart renders (paths detected in DOM)",
+    "Water history: Months = 57, Method = ndwi_derived (populated)",
+    "Landing page (/) loads and [data-testid=hero-cta-analyze] present",
+    "Analyze page (/analyze) loads and [data-testid=btn-run-analysis] present",
+    "Header/Share/PDF/Analyze another lake buttons render on report"
+  ],
+  "failed": [],
+  "observations": [
+    "Mean depth stat shows '—' (server returns null for mean_depth_m) - cosmetic, not a regression from this bug fix",
+    "btn-edit-boundary / btn-undo-vertex / btn-clear-boundary / btn-restore-auto not visible on initial /analyze load - these are boundary-editing controls that appear only after a lake boundary is loaded via search (expected UX, not a bug)"
+  ],
+  "action_items": [],
+  "success_rate": {"backend": "n/a (frontend-only scope)", "frontend": "100%"},
+  "retest_needed": false,
+  "full_testing_deferred": true
+}

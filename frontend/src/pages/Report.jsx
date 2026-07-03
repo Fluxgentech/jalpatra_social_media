@@ -6,7 +6,6 @@ import { api } from "../lib/api";
 import {
   LineChart, Line, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer,
 } from "recharts";
-import Terrain3D from "../components/Terrain3D";
 import { Download, Share2, ArrowLeft, MapPin, Loader2, Sparkles, IndianRupee, Waves, Mountain } from "lucide-react";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
@@ -230,8 +229,8 @@ export default function Report() {
                   <Stat label="Volume" val={((terrain.total_volume_mcm ?? terrain.volume_estimate_mcm) != null) ? `${(terrain.total_volume_mcm ?? terrain.volume_estimate_mcm).toFixed(2)} MCM` : "—"} />
                 </div>
                 {terrain.elevation_grid && terrain.elevation_grid.length > 0 && (
-                  <div className="border border-[#E3E0D8] mb-3">
-                    <Terrain3D elevationGrid={terrain.elevation_grid} waterSurface={terrain.water_surface_elevation} />
+                  <div className="border border-[#E3E0D8] mb-3 p-2 font-mono text-[10px] text-[#8E9287]">
+                    // 3D terrain view temporarily disabled — 2D hypsometric curve below
                   </div>
                 )}
                 <ResponsiveContainer width="100%" height={180}>
