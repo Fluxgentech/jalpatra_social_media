@@ -1015,6 +1015,7 @@ def extract_terrain(geojson: dict, grid_size: int = 64) -> dict:
     globathy_grid = None
     bathymetry_grid = None
     max_depth_m = 0.0
+    mean_depth_m = 0.0
     volume_estimate_mcm = 0.0
     hypsometric_curve = None
     bathymetry_source = "none"
@@ -1053,6 +1054,7 @@ def extract_terrain(geojson: dict, grid_size: int = 64) -> dict:
 
         if globathy_depth_vals:
             max_depth_m = round(max(globathy_depth_vals), 2)
+            mean_depth_m = round(sum(globathy_depth_vals) / len(globathy_depth_vals), 2)
             bathymetry_source = "globathy"
             # Use GLOBathy grid as primary bathymetry_grid (backwards compat)
             bathymetry_grid = globathy_grid
@@ -1114,6 +1116,7 @@ def extract_terrain(geojson: dict, grid_size: int = 64) -> dict:
 
         if depth_vals:
             max_depth_m = round(max(depth_vals), 2)
+            mean_depth_m = round(sum(depth_vals) / len(depth_vals), 2)
             bathymetry_source = "stumpf"
             volume_estimate_mcm = _terrain_volume_mcm(
                 elevation_grid, x_coords, y_coords, geojson, water_fraction=1.0
@@ -1209,6 +1212,7 @@ def extract_terrain(geojson: dict, grid_size: int = 64) -> dict:
         "elevation_max": elevation_max,
         "water_surface_elevation": round(float(water_surface_elevation), 2),
         "max_depth_m": max_depth_m,
+        "mean_depth_m": mean_depth_m,
         "volume_estimate_mcm": volume_estimate_mcm,
         "hypsometric_curve": hypsometric_curve,
         "bathymetry_source": bathymetry_source,
