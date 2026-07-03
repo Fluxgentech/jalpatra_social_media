@@ -10,6 +10,7 @@ import { Download, Share2, ArrowLeft, MapPin, Loader2, Sparkles, IndianRupee, Wa
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import { toast } from "sonner";
+import Terrain3D from "../components/Terrain3D";
 
 const STATUS_COLOR = { good: "#5B7A5D", moderate: "#E8A365", poor: "#C85A3C", critical: "#8B2C1A" };
 
@@ -229,8 +230,11 @@ export default function Report() {
                   <Stat label="Volume" val={((terrain.total_volume_mcm ?? terrain.volume_estimate_mcm) != null) ? `${(terrain.total_volume_mcm ?? terrain.volume_estimate_mcm).toFixed(2)} MCM` : "—"} />
                 </div>
                 {terrain.elevation_grid && terrain.elevation_grid.length > 0 && (
-                  <div className="border border-[#E3E0D8] mb-3 p-2 font-mono text-[10px] text-[#8E9287]">
-                    // 3D terrain view temporarily disabled — 2D hypsometric curve below
+                  <div data-testid="terrain-3d-wrap" className="border border-[#1C3326] mb-3 relative overflow-hidden">
+                    <div className="absolute top-2 left-2 z-10 pointer-events-none">
+                      <span className="font-mono text-[10px] uppercase tracking-widest text-[#E8A365] bg-[#0E1A13]/70 px-2 py-1">// 3D BATHYMETRY · DRAG TO ROTATE</span>
+                    </div>
+                    <Terrain3D elevationGrid={terrain.elevation_grid} height={280} />
                   </div>
                 )}
                 <ResponsiveContainer width="100%" height={180}>

@@ -61,48 +61,88 @@ def health():
     return {"status": "ok", "service": "jalpatra-lake-intelligence"}
 
 
+from lakes_data import search_lakes as _search_curated_lakes  # noqa: E402
+
+
 @app.get("/api/lakes/search")
 def lakes_search(q: str = "", limit: int = 10):
-    """Global lake geocoder via OSM Nominatim, biased to India."""
+    """Hybrid lake search: curated Indian lakes + Open-Meteo geocoding fallback.
+
+    Curated list of famous Indian lakes is matched first (fast, always available).
+    Any remaining slots are filled by Open-Meteo Geocoding API (free, no key,
+    reliable from server environments) restricted to India.
+    """
     if not q or not q.strip():
         return {"query": q, "results": []}
-    import requests as _rq
-    try:
-        r = _rq.get(
-            "https://nominatim.openstreetmap.org/search",
-            params={
-                "q": q.strip(),
-                "format": "json",
-                "addressdetails": 1,
-                "limit": limit,
-                "countrycodes": "in",
-            },
-            headers={"User-Agent": "JAL-PATRA/1.0 (lake-intelligence)"},
-            timeout=8,
-        )
-        r.raise_for_status()
-        items = r.json() or []
-    except Exception as exc:
-        logger.warning("nominatim failed: %s", exc)
-        items = []
 
-    results = []
-    for it in items:
-        addr = it.get("address", {}) or {}
-        state = addr.get("state") or addr.get("state_district") or addr.get("region") or ""
-        display = it.get("display_name", "")
-        # Prefer short name (first comma segment)
-        short = display.split(",")[0].strip() if display else q
+    query = q.strip()
+    results: list[dict] = []
+    seen: set[tuple[float, float]] = set()
+
+    # 1) Curated Indian lakes (highest priority)
+    for lake in _search_curated_lakes(query, limit=limit):
+        key = (round(lake["lat"], 3), round(lake["lng"], 3))
+        if key in seen:
+            continue
+        seen.add(key)
         results.append({
-            "name": short,
-            "state": state or "India",
-            "lat": float(it.get("lat")),
-            "lng": float(it.get("lon")),
-            "display": display,
-            "type": it.get("type") or it.get("class") or "",
-            "importance": it.get("importance"),
+            "name": lake["name"],
+            "state": lake.get("state") or "India",
+            "lat": float(lake["lat"]),
+            "lng": float(lake["lng"]),
+            "display": f'{lake["name"]}, {lake.get("state", "India")}',
+            "type": "lake",
+            "importance": 1.0,
         })
-    return {"query": q, "results": results}
+
+    # 2) Fallback: Open-Meteo Geocoding (populated places / GeoNames features)
+    if len(results) < limit:
+        import requests as _rq
+        try:
+            r = _rq.get(
+                "https://geocoding-api.open-meteo.com/v1/search",
+                params={
+                    "name": query,
+                    "count": max(10, limit),
+                    "language": "en",
+                    "format": "json",
+                },
+                headers={"User-Agent": "JAL-PATRA/1.0"},
+                timeout=6,
+            )
+            r.raise_for_status()
+            data = r.json() or {}
+            items = [it for it in (data.get("results") or []) if it.get("country_code") == "IN"]
+        except Exception as exc:
+            logger.warning("open-meteo geocoding failed: %s", exc)
+            items = []
+
+        for it in items:
+            if len(results) >= limit:
+                break
+            lat = float(it.get("latitude"))
+            lng = float(it.get("longitude"))
+            key = (round(lat, 3), round(lng, 3))
+            if key in seen:
+                continue
+            seen.add(key)
+            state = it.get("admin1") or it.get("admin2") or "India"
+            fc = (it.get("feature_code") or "").upper()
+            # GeoNames feature codes for water: LK (lake), LKS, RSV (reservoir), STM (stream), etc.
+            is_water = fc.startswith("LK") or fc in {"RSV", "RSVI", "LGN", "LGNS", "LK", "STMI"}
+            type_label = "lake" if is_water else (it.get("feature_code") or "place").lower()
+            display_bits = [it.get("name", query), state, "India"]
+            results.append({
+                "name": it.get("name") or query,
+                "state": state,
+                "lat": lat,
+                "lng": lng,
+                "display": ", ".join([b for b in display_bits if b]),
+                "type": type_label,
+                "importance": 0.5,
+            })
+
+    return {"query": q, "results": results[:limit]}
 
 
 @app.get("/api/")

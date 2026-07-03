@@ -30,6 +30,8 @@ export default function Analyze() {
   const [stepIdx, setStepIdx] = useState(0);
   const [editMode, setEditMode] = useState(false);
   const [autoPolygon, setAutoPolygon] = useState([]); // remember auto for restore
+  const [sentinelTileUrl, setSentinelTileUrl] = useState(null);
+  const [showSatellite, setShowSatellite] = useState(true);
 
   useEffect(() => {
     if (phase !== "analyzing") return;
@@ -68,6 +70,7 @@ export default function Analyze() {
     setBoundary(null);
     setPolygonCoords([]);
     setValidation(null);
+    setSentinelTileUrl(null);
     setPhase("validating");
     try {
       const v = await api.validatePoint(latlng.lat, latlng.lng);
@@ -91,6 +94,11 @@ export default function Analyze() {
       }
       setPhase("boundary_ready");
       toast.success(`Boundary extracted · ${(b?.area_km2 || 0).toFixed(3)} km²`);
+      // Fire-and-forget: fetch live Sentinel-2 tile overlay for the map
+      setSentinelTileUrl(null);
+      api.tileUrl(b.geojson, "truecolor")
+        .then((t) => { if (t?.tile_url) setSentinelTileUrl(t.tile_url); })
+        .catch(() => {/* non-fatal */});
     } catch (e) {
       console.error(e);
       toast.error(e?.response?.data?.detail || "Failed. Try another point.");
@@ -304,12 +312,22 @@ export default function Analyze() {
               polygon={polygonCoords}
               mode="locate"
               onMapClick={handleMapClick}
+              sentinelTileUrl={showSatellite ? sentinelTileUrl : null}
             />
             <div className="absolute top-3 left-3 z-[1000] pointer-events-none">
               <div className="bg-[#1C3326] text-[#F7F5F0] px-3 py-2 font-mono text-[10px] uppercase tracking-widest">
                 {editMode ? "Editing · click map to add vertex" : "Click any lake · India"}
               </div>
             </div>
+            {sentinelTileUrl && (
+              <button
+                data-testid="btn-toggle-satellite"
+                onClick={() => setShowSatellite(s => !s)}
+                className="absolute top-3 right-3 z-[1000] bg-[#F7F5F0] text-[#1C3326] px-3 py-2 font-mono text-[10px] uppercase tracking-widest border border-[#1C3326] hover:bg-[#1C3326] hover:text-[#F7F5F0]"
+              >
+                {showSatellite ? "Hide S-2 imagery" : "Show S-2 imagery"}
+              </button>
+            )}
           </div>
           <div className="mt-3 font-mono text-[11px] text-[#8E9287] uppercase tracking-widest">
             // Sentinel-2 + JRC Global Surface Water · Boundary auto-derived

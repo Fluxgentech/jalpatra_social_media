@@ -1,0 +1,43 @@
+{
+  "summary": "End-to-end verification of P0 lake-search fix + P1 boundary/tile-url/Terrain3D features. Backend: 12/12 pytest passed (health, curated + Open-Meteo hybrid search, tile-url GEE, reports CRUD). Frontend: suggestion dropdown populates for Dal/Powai/Chilika/Bhopal/Pushkar. Selecting Dal Lake triggers validate-point (NDWI 0.037, JRC 89%, permanent_water), extract-boundary (17.452 km², 89 vertices, polygon rendered), tile-url completed and btn-toggle-satellite appeared and toggled. Report page /report/:id renders Terrain3D three.js canvas cleanly with no React 19 crash indicators.",
+  "tested_scope": ["backend", "frontend", "integration"],
+  "passed": [
+    "GET /api/health returns ok",
+    "GET /api/lakes/search?q=Dal -> Dal Lake (curated priority)",
+    "GET /api/lakes/search?q=Powai/Chilika/Bhopal returns curated results",
+    "GET /api/lakes/search?q=Pushkar returns Open-Meteo fallback results (India-filtered)",
+    "GET /api/lakes/search?q= empty returns empty results",
+    "POST /api/tile-url for Dal Lake polygon returns http tile_url within 120s",
+    "GET /api/reports list + 404 on missing id",
+    "Analyze page: lake-name-input + lake-suggestions dropdown works with debounce",
+    "Suggestion click -> validate-point -> validation-panel (NDWI, JRC, water type, name)",
+    "Auto extract-boundary -> polygon rendered on Leaflet map (89 vertices, 17.452 km²)",
+    "tile-url wired to LakeMap sentinelTileUrl and btn-toggle-satellite appears + clickable",
+    "Report page /report/1ee57742-fac0-4ac9-8ddb-831fb12084c9: report-lake-name, terrain-3d-wrap, terrain-3d + <canvas> mounted via vanilla three.js",
+    "No React 19 crash (no ReactSharedInternals/ReactCurrentOwner text)",
+    "No compile error overlays"
+  ],
+  "failed": [],
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "observations": [
+    "WebGL 'GPU stall due to ReadPixels' warnings appear from three.js in headless browser — non-fatal, expected in containerised runtime, no visual impact.",
+    "Comment on line 46 of Analyze.jsx still says 'Nominatim via backend' but implementation is Open-Meteo/curated hybrid — cosmetic docstring drift, no functional impact."
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_lake_apis.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_lake_apis.py"
+  ],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "100%"},
+  "seed_data_creation": "None — used existing report id 1ee57742-fac0-4ac9-8ddb-831fb12084c9 (Powai Lake) for Terrain3D verification",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend URL: https://aqua-sentinel-5.preview.emergentagent.com. Reusable pytest suite at /app/backend/tests/test_lake_apis.py covers health, hybrid lake search, tile-url, reports CRUD. Existing report id for Terrain3D testing: 1ee57742-fac0-4ac9-8ddb-831fb12084c9. GEE validate-point ~5s, extract-boundary ~30-60s, tile-url ~5-10s, terrain ~30-60s.",
+  "critical_code_review_comments": [
+    "Analyze.jsx line 46 comment 'hit Nominatim via backend' is now stale — backend actually uses curated + Open-Meteo. Minor: update comment.",
+    "Analyze.jsx L258 vertex-edited badge uses polygonCoords !== autoPolygon reference check which is always true after any state update; should be a length-or-values comparison. Cosmetic label only, no logic impact."
+  ]
+}
