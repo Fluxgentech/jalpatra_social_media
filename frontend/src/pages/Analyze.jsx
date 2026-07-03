@@ -4,126 +4,91 @@ import { Header } from "../components/Header";
 import LakeMap from "../components/LakeMap";
 import { api } from "../lib/api";
 import { toast } from "sonner";
-import { Search, MapPin, Pencil, Undo2, Trash2, Satellite, Loader2, Sparkles, ChevronRight } from "lucide-react";
+import { MapPin, Satellite, Loader2, Sparkles, CheckCircle2, XCircle, Search } from "lucide-react";
 
 const AI_STEPS = [
-  "Initialising Copernicus data corridor…",
-  "Fetching Sentinel-2 L2A tiles (2021–2026)…",
-  "Computing NDWI water extent per quarter…",
-  "Extracting turbidity and chlorophyll-a signals…",
-  "Detecting weed & algal bloom footprints…",
-  "Comparing 20 quarterly composites…",
-  "Handing off to Claude Sonnet 4.5 for diagnosis…",
-  "Composing action items…",
+  "Validating water point (NDWI + JRC occurrence)…",
+  "Extracting boundary from Sentinel-2 NDWI…",
+  "Fetching 24 months of Sentinel-2 composites…",
+  "Computing NDWI / BGA / Chlorophyll / Turbidity / TSS…",
+  "Building GLOBathy hypsometric curve…",
+  "Inverting water history via ICESat-2 elevations…",
+  "Sending metrics to Claude Sonnet 4.5…",
+  "Composing intervention roadmap…",
 ];
 
 export default function Analyze() {
   const navigate = useNavigate();
-  const [query, setQuery] = useState("");
-  const [suggestions, setSuggestions] = useState([]);
-  const [selectedLake, setSelectedLake] = useState(null);
-  const [marker, setMarker] = useState(null);
-  const [mode, setMode] = useState("locate"); // locate | draw
-  const [polygon, setPolygon] = useState([]);
-  const [analyzing, setAnalyzing] = useState(false);
+  const [lakeName, setLakeName] = useState("");
+  const [point, setPoint] = useState(null);
+  const [validation, setValidation] = useState(null);
+  const [boundary, setBoundary] = useState(null); // GeoJSON
+  const [polygonCoords, setPolygonCoords] = useState([]); // for LakeMap render
+  const [phase, setPhase] = useState("idle"); // idle | validating | boundary_ready | analyzing
   const [stepIdx, setStepIdx] = useState(0);
 
-  // Load default suggestions on mount
   useEffect(() => {
-    api.searchLakes("").then((d) => setSuggestions(d.results)).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    const t = setTimeout(() => {
-      api.searchLakes(query).then((d) => setSuggestions(d.results)).catch(() => {});
-    }, 200);
-    return () => clearTimeout(t);
-  }, [query]);
-
-  useEffect(() => {
-    if (!analyzing) return;
+    if (phase !== "analyzing") return;
     setStepIdx(0);
-    const id = setInterval(() => {
-      setStepIdx((i) => (i + 1) % AI_STEPS.length);
-    }, 1400);
+    const id = setInterval(() => setStepIdx(i => (i + 1) % AI_STEPS.length), 1600);
     return () => clearInterval(id);
-  }, [analyzing]);
+  }, [phase]);
 
-  const selectLake = (lake) => {
-    setSelectedLake(lake);
-    setMarker({ lat: lake.lat, lng: lake.lng });
-    setPolygon([]);
-    setMode("locate");
-    setQuery(lake.name);
-    setSuggestions([]);
-  };
-
-  const handleMapClick = (latlng, m) => {
-    if (m === "locate") {
-      setMarker({ lat: latlng.lat, lng: latlng.lng });
-      if (!selectedLake) {
-        setSelectedLake({
-          name: query || "Unnamed Water Body",
-          state: "India",
-          lat: latlng.lat,
-          lng: latlng.lng,
-          area_km2: 3.0,
-          type: "User-selected",
-        });
-      } else {
-        setSelectedLake({ ...selectedLake, lat: latlng.lat, lng: latlng.lng });
+  const handleMapClick = async (latlng) => {
+    if (phase === "analyzing") return;
+    setPoint({ lat: latlng.lat, lng: latlng.lng });
+    setBoundary(null);
+    setPolygonCoords([]);
+    setValidation(null);
+    setPhase("validating");
+    try {
+      const v = await api.validatePoint(latlng.lat, latlng.lng);
+      setValidation(v);
+      if (!lakeName) setLakeName(v.suggested_name || "Unnamed Water Body");
+      if (!v.is_water) {
+        toast.warning("This point doesn't look like water. Click closer to a lake.");
+        setPhase("idle");
+        return;
       }
-    } else if (m === "draw") {
-      setPolygon((p) => [...p, { lat: latlng.lat, lng: latlng.lng }]);
+      toast.success(`Water detected · JRC ${v.jrc_occurrence?.toFixed(0)}%`);
+      // Auto-extract boundary
+      const b = await api.extractBoundary(latlng.lat, latlng.lng, 20);
+      setBoundary(b);
+      // Extract first polygon coordinates for map render
+      const feat = b?.geojson?.features?.[0];
+      if (feat?.geometry?.coordinates?.[0]) {
+        const coords = feat.geometry.coordinates[0].map(([lng, lat]) => ({ lat, lng }));
+        setPolygonCoords(coords);
+      }
+      setPhase("boundary_ready");
+      toast.success(`Boundary extracted · ${(b?.area_km2 || 0).toFixed(3)} km²`);
+    } catch (e) {
+      console.error(e);
+      toast.error(e?.response?.data?.detail || "Failed. Try another point.");
+      setPhase("idle");
     }
-  };
-
-  const undoPoint = () => setPolygon((p) => p.slice(0, -1));
-  const clearPolygon = () => setPolygon([]);
-  const autoBoundary = () => {
-    if (!marker) return toast.error("Select a lake location first");
-    // Generate a rough octagonal boundary around marker (~area proxy)
-    const areaKm2 = selectedLake?.area_km2 || 3.0;
-    const radiusKm = Math.max(0.2, Math.sqrt(areaKm2 / Math.PI));
-    const dLat = radiusKm / 111.0;
-    const dLng = radiusKm / (111.0 * Math.cos((marker.lat * Math.PI) / 180));
-    const pts = [];
-    const n = 12;
-    for (let i = 0; i < n; i++) {
-      const angle = (i / n) * Math.PI * 2;
-      // Add slight irregularity for organic feel
-      const r = 0.85 + 0.3 * Math.sin(i * 1.7);
-      pts.push({
-        lat: marker.lat + dLat * r * Math.sin(angle),
-        lng: marker.lng + dLng * r * Math.cos(angle),
-      });
-    }
-    setPolygon(pts);
-    setMode("draw");
-    toast.success("Auto-detected boundary. Edit if needed.");
   };
 
   const runAnalysis = async () => {
-    if (!marker || !selectedLake) {
-      toast.error("Pick a lake first");
-      return;
-    }
-    setAnalyzing(true);
+    if (!boundary) return;
+    setPhase("analyzing");
     try {
-      const payload = {
-        lake_name: selectedLake.name,
-        state: selectedLake.state || "",
-        lat: marker.lat,
-        lng: marker.lng,
-        area_km2: selectedLake.area_km2 || null,
-        boundary: polygon.length >= 3 ? polygon : null,
-      };
-      const report = await api.analyze(payload);
-      navigate(`/report/${report.id}`);
+      const result = await api.analyze(boundary.geojson, lakeName || "Unnamed Lake");
+      // Save to sessionStorage and route to report
+      const reportId = `${Date.now()}`;
+      sessionStorage.setItem(`report:${reportId}`, JSON.stringify({
+        lake_name: lakeName,
+        point,
+        boundary,
+        validation,
+        result,
+        created_at: new Date().toISOString(),
+      }));
+      navigate(`/report/${reportId}`);
     } catch (e) {
       console.error(e);
-      toast.error(e?.response?.data?.detail || "Analysis failed. Try again.");
-      setAnalyzing(false);
+      toast.error(e?.response?.data?.detail || "Analysis failed");
+      setPhase("boundary_ready");
     }
   };
 
@@ -131,7 +96,7 @@ export default function Analyze() {
     <div className="min-h-screen bg-[#F7F5F0]">
       <Header />
 
-      {analyzing && (
+      {phase === "analyzing" && (
         <div data-testid="ai-loading-overlay" className="fixed inset-0 z-50 bg-[#0E1A13]/95 flex items-center justify-center">
           <div className="max-w-2xl w-full px-8">
             <div className="border border-[#5B7A5D]/40 bg-[#1C3326] p-8 relative overflow-hidden">
@@ -139,10 +104,10 @@ export default function Analyze() {
               <div className="relative">
                 <div className="flex items-center gap-3 mb-8">
                   <Satellite className="w-6 h-6 text-[#E8A365] animate-pulse" strokeWidth={1.5} />
-                  <span className="font-mono text-xs uppercase tracking-widest text-[#E8A365]">JAL·PATRA / RUNNING</span>
+                  <span className="font-mono text-xs uppercase tracking-widest text-[#E8A365]">GEE PIPELINE / RUNNING</span>
                 </div>
                 <div className="font-display font-black text-4xl md:text-5xl text-[#F7F5F0] tracking-tighter leading-tight">
-                  Reading 5 years<br/>of {selectedLake?.name}…
+                  Analysing {lakeName}…
                 </div>
                 <div className="mt-8 space-y-2 font-mono text-sm">
                   {AI_STEPS.map((s, i) => (
@@ -154,7 +119,7 @@ export default function Analyze() {
                 </div>
                 <div className="mt-8 flex items-center gap-2 text-[#F7F5F0]/60 font-mono text-xs">
                   <Loader2 className="w-3 h-3 animate-spin" />
-                  Powered by Claude Sonnet 4.5 · This can take 30–60 seconds
+                  Real Sentinel-2 + JRC + GLOBathy · Can take 60–120 seconds
                 </div>
               </div>
             </div>
@@ -163,139 +128,97 @@ export default function Analyze() {
       )}
 
       <div className="max-w-7xl mx-auto px-6 lg:px-10 py-10 grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* LEFT — Controls */}
         <div className="lg:col-span-4 space-y-6">
           <div>
             <span className="font-mono text-xs uppercase tracking-widest text-[#5B7A5D]">// Step 1</span>
             <h1 className="font-display font-black text-4xl text-[#1C3326] tracking-tighter mt-2 leading-tight">
-              Find your lake.
+              Click a lake.
             </h1>
-            <p className="text-[#1C3326]/70 mt-3 text-sm">Type any lake name across India, or drop a pin on the map.</p>
+            <p className="text-[#1C3326]/70 mt-3 text-sm">
+              Drop a pin anywhere on India's map. We validate the water body with Sentinel-2 NDWI and JRC occurrence, then auto-extract its boundary.
+            </p>
           </div>
 
-          <div className="border border-[#E3E0D8] bg-white">
-            <div className="relative">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#8E9287]" strokeWidth={1.5} />
+          <div className="border border-[#E3E0D8] bg-white p-4">
+            <label className="font-mono text-[10px] uppercase tracking-widest text-[#8E9287]">Lake name (optional)</label>
+            <div className="mt-2 flex items-center gap-2 border border-[#E3E0D8] px-3">
+              <Search className="w-4 h-4 text-[#8E9287]" strokeWidth={1.5} />
               <input
-                data-testid="lake-search-input"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search e.g. Dal, Bellandur, Chilika…"
-                className="w-full pl-10 pr-4 py-4 bg-transparent outline-none text-[#1C3326] placeholder:text-[#8E9287] font-medium"
+                data-testid="lake-name-input"
+                value={lakeName}
+                onChange={(e) => setLakeName(e.target.value)}
+                placeholder="e.g. Powai Lake"
+                className="flex-1 py-3 bg-transparent outline-none text-[#1C3326]"
               />
             </div>
-            {suggestions.length > 0 && (
-              <div data-testid="lake-suggestions" className="border-t border-[#E3E0D8] max-h-64 overflow-y-auto">
-                {suggestions.map((l) => (
-                  <button
-                    key={`${l.name}-${l.lat}`}
-                    data-testid={`suggestion-${l.name.replace(/\s+/g, "-").toLowerCase()}`}
-                    onClick={() => selectLake(l)}
-                    className="w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-[#F7F5F0] transition-colors border-b border-[#E3E0D8] last:border-0"
-                  >
-                    <MapPin className="w-4 h-4 mt-0.5 text-[#5B7A5D]" strokeWidth={1.5} />
-                    <div className="flex-1">
-                      <div className="text-sm font-medium text-[#1C3326]">{l.name}</div>
-                      <div className="font-mono text-[10px] uppercase text-[#8E9287] tracking-widest">
-                        {l.state} · {l.area_km2} km² · {l.type}
-                      </div>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-[#8E9287]" strokeWidth={1.5} />
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
 
-          {selectedLake && (
-            <div data-testid="selected-lake-panel" className="border border-[#1C3326] bg-white p-5">
-              <div className="font-mono text-[10px] uppercase tracking-widest text-[#5B7A5D]">// selected</div>
-              <div className="font-display font-bold text-2xl text-[#1C3326] mt-1 tracking-tight">{selectedLake.name}</div>
-              <div className="font-mono text-xs text-[#8E9287] mt-1">
-                {selectedLake.state} · {marker?.lat.toFixed(4)}, {marker?.lng.toFixed(4)}
+          {phase === "validating" && (
+            <div className="border border-[#E3E0D8] bg-white p-4 flex items-center gap-3 font-mono text-sm text-[#5B7A5D]">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Validating water & extracting boundary…
+            </div>
+          )}
+
+          {validation && (
+            <div data-testid="validation-panel" className={`border p-5 bg-white ${validation.is_water ? "border-[#5B7A5D]" : "border-[#C85A3C]"}`}>
+              <div className="flex items-center gap-2">
+                {validation.is_water ? <CheckCircle2 className="w-5 h-5 text-[#5B7A5D]" /> : <XCircle className="w-5 h-5 text-[#C85A3C]" />}
+                <span className="font-display font-bold text-[#1C3326]">{validation.is_water ? "Water body detected" : "Not water"}</span>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2 font-mono text-xs text-[#1C3326]">
+                <div>NDWI · <span className="text-[#5B7A5D]">{validation.ndwi_value?.toFixed(3)}</span></div>
+                <div>JRC · <span className="text-[#5B7A5D]">{validation.jrc_occurrence?.toFixed(0)}%</span></div>
+                <div className="col-span-2">TYPE · <span className="text-[#5B7A5D]">{validation.water_type}</span></div>
+                <div className="col-span-2">NAME · <span className="text-[#5B7A5D]">{validation.suggested_name}</span></div>
               </div>
             </div>
           )}
 
-          <div>
-            <span className="font-mono text-xs uppercase tracking-widest text-[#5B7A5D]">// Step 2</span>
-            <h2 className="font-display font-bold text-2xl text-[#1C3326] tracking-tight mt-2">
-              Trace the boundary
-            </h2>
-            <p className="text-[#1C3326]/70 mt-2 text-sm">Auto-detect the outline, or draw it yourself by clicking vertices on the map.</p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              data-testid="btn-auto-boundary"
-              onClick={autoBoundary}
-              className="border border-[#1C3326] bg-white text-[#1C3326] px-4 py-3 text-sm font-medium hover:bg-[#1C3326] hover:text-[#F7F5F0] transition-colors"
-            >
-              Auto-detect
-            </button>
-            <button
-              data-testid="btn-draw-mode"
-              onClick={() => setMode(mode === "draw" ? "locate" : "draw")}
-              className={`border px-4 py-3 text-sm font-medium transition-colors ${mode === "draw" ? "bg-[#C85A3C] text-white border-[#C85A3C]" : "border-[#1C3326] bg-white text-[#1C3326] hover:bg-[#C85A3C] hover:text-white hover:border-[#C85A3C]"}`}
-            >
-              {mode === "draw" ? "Drawing…" : "Draw manually"}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              data-testid="btn-undo-vertex"
-              onClick={undoPoint}
-              disabled={polygon.length === 0}
-              className="inline-flex items-center justify-center gap-2 border border-[#E3E0D8] bg-white text-[#1C3326] px-3 py-2 text-sm disabled:opacity-40 hover:border-[#1C3326]"
-            >
-              <Undo2 className="w-3.5 h-3.5" /> Undo
-            </button>
-            <button
-              data-testid="btn-clear-boundary"
-              onClick={clearPolygon}
-              disabled={polygon.length === 0}
-              className="inline-flex items-center justify-center gap-2 border border-[#E3E0D8] bg-white text-[#1C3326] px-3 py-2 text-sm disabled:opacity-40 hover:border-[#1C3326]"
-            >
-              <Trash2 className="w-3.5 h-3.5" /> Clear
-            </button>
-          </div>
-
-          <div className="border border-[#E3E0D8] bg-white p-4 font-mono text-xs text-[#1C3326] space-y-1">
-            <div className="flex justify-between"><span>mode</span><span className="text-[#C85A3C] uppercase">{mode}</span></div>
-            <div className="flex justify-between"><span>vertices</span><span>{polygon.length}</span></div>
-            <div className="flex justify-between"><span>marker</span><span>{marker ? "set" : "—"}</span></div>
-          </div>
+          {boundary && (
+            <div className="border border-[#1C3326] bg-white p-5">
+              <div className="font-mono text-[10px] uppercase tracking-widest text-[#5B7A5D]">// boundary extracted</div>
+              <div className="mt-2 font-mono text-sm text-[#1C3326]">
+                <div>area · <span className="text-[#C85A3C]">{boundary.area_km2?.toFixed(3)} km²</span></div>
+                <div>source · {boundary.source}</div>
+              </div>
+            </div>
+          )}
 
           <button
             data-testid="btn-run-analysis"
             onClick={runAnalysis}
-            disabled={!marker || analyzing}
+            disabled={!boundary || phase === "analyzing"}
             className="w-full inline-flex items-center justify-center gap-2 bg-[#1C3326] text-[#F7F5F0] py-4 font-medium hover:bg-[#C85A3C] disabled:opacity-40 disabled:hover:bg-[#1C3326] transition-colors"
           >
             <Sparkles className="w-4 h-4" strokeWidth={1.5} />
-            Run 5-year AI analysis
+            Run satellite + AI analysis
           </button>
+
+          <div className="border border-[#E3E0D8] bg-white p-4 font-mono text-xs text-[#1C3326] space-y-1">
+            <div className="flex justify-between"><span>phase</span><span className="text-[#C85A3C] uppercase">{phase}</span></div>
+            <div className="flex justify-between"><span>point</span><span>{point ? `${point.lat.toFixed(3)}, ${point.lng.toFixed(3)}` : "—"}</span></div>
+            <div className="flex justify-between"><span>boundary</span><span>{polygonCoords.length} vertices</span></div>
+          </div>
         </div>
 
-        {/* RIGHT — Map */}
         <div className="lg:col-span-8">
           <div className="border border-[#1C3326] bg-white h-[70vh] min-h-[500px] relative">
             <LakeMap
-              center={marker || (selectedLake && { lat: selectedLake.lat, lng: selectedLake.lng })}
-              marker={marker}
-              polygon={polygon}
-              mode={mode}
+              center={point}
+              marker={point}
+              polygon={polygonCoords}
+              mode="locate"
               onMapClick={handleMapClick}
             />
             <div className="absolute top-3 left-3 z-[1000] pointer-events-none">
               <div className="bg-[#1C3326] text-[#F7F5F0] px-3 py-2 font-mono text-[10px] uppercase tracking-widest">
-                {mode === "draw" ? "Click to add vertex" : "Click to place marker"}
+                Click any lake · India
               </div>
             </div>
           </div>
           <div className="mt-3 font-mono text-[11px] text-[#8E9287] uppercase tracking-widest">
-            // Basemap · OpenStreetMap · Vector overlays generated on-demand
+            // Sentinel-2 + JRC Global Surface Water · Boundary auto-derived
           </div>
         </div>
       </div>

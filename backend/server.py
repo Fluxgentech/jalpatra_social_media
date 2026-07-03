@@ -1,175 +1,41 @@
-from fastapi import FastAPI, APIRouter, HTTPException
-from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
+"""
+JAL·PATRA Lake Intelligence — FastAPI backend.
+Real GEE pipeline: Sentinel-2 + JRC + GLO-30 DEM + GLOBathy + ICESat-2.
+Ported from aquagenapi trial project.
+"""
+
 import os
 import logging
-import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
-from pydantic import BaseModel, Field
-from typing import List, Optional, Any
-from datetime import datetime, timezone
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
-from lakes_data import INDIAN_LAKES, search_lakes
-from satellite_sim import generate_timeseries, compute_summary
-from ai_report import generate_lake_report
+from models import (  # noqa: E402
+    AnalyzeRequest,
+    AnalyzeResponse,
+    ValidatePointRequest,
+    ValidatePointResponse,
+    ExtractBoundaryRequest,
+    ExtractBoundaryResponse,
+    TerrainRequest,
+    TerrainResponse,
+    WaterHistoryRequest,
+    WaterHistoryResponse,
+    TileUrlRequest,
+)
 
-mongo_url = os.environ["MONGO_URL"]
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ["DB_NAME"]]
-
-app = FastAPI(title="Lake Health API")
-api_router = APIRouter(prefix="/api")
-
-
-# ---------- Models ----------
-class LakeInfo(BaseModel):
-    name: str
-    state: str
-    lat: float
-    lng: float
-    area_km2: float
-    type: str
-
-
-class SearchResponse(BaseModel):
-    query: str
-    results: List[LakeInfo]
-
-
-class BoundaryPoint(BaseModel):
-    lat: float
-    lng: float
-
-
-class AnalyzeRequest(BaseModel):
-    lake_name: str
-    state: Optional[str] = ""
-    lat: float
-    lng: float
-    area_km2: Optional[float] = None
-    boundary: Optional[List[BoundaryPoint]] = None  # user-drawn polygon
-    contact_email: Optional[str] = None
-
-
-class Report(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    lake_name: str
-    state: str
-    lat: float
-    lng: float
-    area_km2: float
-    boundary: List[BoundaryPoint] = []
-    timeseries: List[dict]
-    summary: dict
-    ai_analysis: dict
-    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
-
-
-# ---------- Routes ----------
-@api_router.get("/")
-async def root():
-    return {"service": "Lake Health API", "status": "ok"}
-
-
-@api_router.get("/lakes/search", response_model=SearchResponse)
-async def lakes_search(q: str = "", limit: int = 15):
-    results = search_lakes(q, limit=limit)
-    return {"query": q, "results": results}
-
-
-@api_router.get("/lakes/all", response_model=List[LakeInfo])
-async def lakes_all():
-    return INDIAN_LAKES
-
-
-def _polygon_area_km2(points: List[BoundaryPoint]) -> float:
-    """Rough spherical polygon area via shoelace in degrees → km² approximation."""
-    if not points or len(points) < 3:
-        return 0.0
-    # simple planar approx (fine for small polygons)
-    lat_mean = sum(p.lat for p in points) / len(points)
-    coslat = max(0.1, abs(__import__("math").cos(__import__("math").radians(lat_mean))))
-    area = 0.0
-    n = len(points)
-    for i in range(n):
-        j = (i + 1) % n
-        area += (points[i].lng * points[j].lat - points[j].lng * points[i].lat)
-    area_deg2 = abs(area) / 2.0
-    # 1 deg lat ≈ 111 km, 1 deg lng ≈ 111*coslat km
-    return area_deg2 * 111.0 * 111.0 * coslat
-
-
-@api_router.post("/analyze", response_model=Report)
-async def analyze_lake(req: AnalyzeRequest):
-    # Determine effective area
-    effective_area = req.area_km2 or 0
-    if req.boundary and len(req.boundary) >= 3:
-        drawn_area = _polygon_area_km2(req.boundary)
-        if drawn_area > 0:
-            effective_area = drawn_area
-    if not effective_area or effective_area <= 0:
-        effective_area = 5.0  # default 5 km² fallback
-
-    ts = generate_timeseries(req.lake_name, req.lat, req.lng, effective_area, years=5)
-    summary = compute_summary(ts)
-
-    session_id = str(uuid.uuid4())
-    try:
-        ai_analysis = await generate_lake_report(
-            lake_name=req.lake_name,
-            state=req.state or "India",
-            summary=summary,
-            timeseries=ts,
-            session_id=session_id,
-        )
-    except Exception as e:
-        logging.exception("AI analysis failed")
-        raise HTTPException(status_code=502, detail=f"AI analysis failed: {e}")
-
-    report = Report(
-        lake_name=req.lake_name,
-        state=req.state or "",
-        lat=req.lat,
-        lng=req.lng,
-        area_km2=round(effective_area, 4),
-        boundary=req.boundary or [],
-        timeseries=ts,
-        summary=summary,
-        ai_analysis=ai_analysis,
-    )
-
-    doc = report.model_dump()
-    await db.reports.insert_one(doc)
-    return report
-
-
-@api_router.get("/report/{report_id}", response_model=Report)
-async def get_report(report_id: str):
-    doc = await db.reports.find_one({"id": report_id}, {"_id": 0})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Report not found")
-    return doc
-
-
-@api_router.get("/reports/recent")
-async def recent_reports(limit: int = 10):
-    docs = await db.reports.find(
-        {},
-        {"_id": 0, "id": 1, "lake_name": 1, "state": 1, "summary.health_score": 1, "summary.health_status": 1, "created_at": 1},
-    ).sort("created_at", -1).to_list(limit)
-    return docs
-
-
-app.include_router(api_router)
+app = FastAPI(title="JAL·PATRA Lake Intelligence API", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_credentials=True,
     allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -178,6 +44,130 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(level
 logger = logging.getLogger(__name__)
 
 
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    client.close()
+def _require_gee():
+    if not os.getenv("EARTH_ENGINE_SERVICE_ACCOUNT", "").strip():
+        raise HTTPException(status_code=503, detail="GEE credentials not configured.")
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "service": "jalpatra-lake-intelligence"}
+
+
+@app.get("/api/")
+def root():
+    return {"service": "JAL·PATRA Lake Intelligence API", "status": "ok"}
+
+
+@app.post("/api/analyze")
+def analyze(req: AnalyzeRequest):
+    _require_gee()
+    end_date = req.end_date or datetime.utcnow().strftime("%Y-%m-%d")
+    start_date = req.start_date or (datetime.utcnow() - timedelta(days=730)).strftime("%Y-%m-%d")
+
+    from services.satellite import process_lake
+
+    try:
+        result = process_lake(req.geojson, start_date, end_date)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("analyze failed")
+        raise HTTPException(status_code=500, detail=f"Satellite processing failed: {exc}") from exc
+
+    from services.insights import generate_insights, _fallback_insights
+    try:
+        insights = generate_insights(
+            lake_name=req.lake_name,
+            metrics=result["current_metrics"],
+            time_series=result["time_series"],
+        )
+    except Exception:
+        logger.exception("insights failed, using fallback")
+        insights = _fallback_insights(req.lake_name, result["current_metrics"])
+
+    return {
+        "available_dates": result["available_dates"],
+        "time_series": result["time_series"],
+        "current_metrics": result["current_metrics"],
+        "insights": insights,
+    }
+
+
+@app.post("/api/tile-url")
+def tile_url(req: TileUrlRequest):
+    _require_gee()
+    from services.satellite import get_tile_url
+    try:
+        result = get_tile_url(req.geojson, req.viz)
+        if not result:
+            raise HTTPException(status_code=404, detail="No Sentinel-2 imagery found")
+        return result
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Tile URL generation failed: {exc}") from exc
+
+
+@app.post("/api/validate-point", response_model=ValidatePointResponse)
+def validate_point(req: ValidatePointRequest):
+    _require_gee()
+    from services.terrain import validate_water_point
+    try:
+        return validate_water_point(req.lat, req.lon)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Point validation failed: {exc}") from exc
+
+
+@app.post("/api/extract-boundary", response_model=ExtractBoundaryResponse)
+def extract_boundary(req: ExtractBoundaryRequest):
+    _require_gee()
+    from services.terrain import extract_water_boundary
+    try:
+        return extract_water_boundary(req.lat, req.lon, req.buffer_percent)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Boundary extraction failed: {exc}") from exc
+
+
+@app.post("/api/terrain", response_model=TerrainResponse)
+def terrain(req: TerrainRequest):
+    _require_gee()
+    from services.terrain import extract_terrain
+    try:
+        return extract_terrain(req.geojson, req.grid_size)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Terrain extraction failed: {exc}") from exc
+
+
+@app.post("/api/water-history", response_model=WaterHistoryResponse)
+def water_history(req: WaterHistoryRequest):
+    _require_gee()
+    from services.terrain import get_water_history
+    try:
+        return get_water_history(
+            req.geojson,
+            req.years,
+            req.base_volume_mcm,
+            req.elevation_grid,
+            req.x_coords,
+            req.y_coords,
+            req.hypsometric_curve,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Water history failed: {exc}") from exc
