@@ -74,17 +74,15 @@ export default function Analyze() {
     setPhase("analyzing");
     try {
       const result = await api.analyze(boundary.geojson, lakeName || "Unnamed Lake");
-      // Save to sessionStorage and route to report
-      const reportId = `${Date.now()}`;
-      sessionStorage.setItem(`report:${reportId}`, JSON.stringify({
-        lake_name: lakeName,
+      // Persist to Mongo, then navigate
+      const saved = await api.saveReport({
+        lake_name: lakeName || "Unnamed Lake",
         point,
         boundary,
         validation,
         result,
-        created_at: new Date().toISOString(),
-      }));
-      navigate(`/report/${reportId}`);
+      });
+      navigate(`/report/${saved.id}`);
     } catch (e) {
       console.error(e);
       toast.error(e?.response?.data?.detail || "Analysis failed");

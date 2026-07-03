@@ -18,4 +18,7 @@ export const api = {
     client.post("/water-history", { geojson, years, base_volume_mcm, elevation_grid, x_coords, y_coords, hypsometric_curve }).then(r => r.data),
   tileUrl: (geojson, viz = "truecolor") =>
     client.post("/tile-url", { geojson, viz }).then(r => r.data),
+  saveReport: (payload) => client.post("/reports", payload).then(r => r.data),
+  getReport: (id) => client.get(`/reports/${id}`).then(r => r.data),
+  listReports: () => client.get("/reports").then(r => r.data),
 };

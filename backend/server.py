@@ -6,12 +6,14 @@ Ported from aquagenapi trial project.
 
 import os
 import logging
-from datetime import datetime, timedelta
+import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -31,6 +33,11 @@ from models import (  # noqa: E402
 )
 
 app = FastAPI(title="JAL·PATRA Lake Intelligence API", version="2.0.0")
+
+# Mongo
+mongo_url = os.environ["MONGO_URL"]
+_mongo = AsyncIOMotorClient(mongo_url)
+db = _mongo[os.environ["DB_NAME"]]
 
 app.add_middleware(
     CORSMiddleware,
@@ -171,3 +178,50 @@ def water_history(req: WaterHistoryRequest):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Water history failed: {exc}") from exc
+
+
+
+# ---------- Report persistence ----------
+from pydantic import BaseModel
+from typing import Optional as _Optional
+
+
+class SaveReportRequest(BaseModel):
+    lake_name: str
+    point: dict
+    boundary: dict
+    validation: _Optional[dict] = None
+    result: dict
+
+
+@app.post("/api/reports")
+async def save_report(req: SaveReportRequest):
+    report_id = str(uuid.uuid4())
+    doc = {
+        "id": report_id,
+        "lake_name": req.lake_name,
+        "point": req.point,
+        "boundary": req.boundary,
+        "validation": req.validation,
+        "result": req.result,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.reports.insert_one(doc)
+    return {"id": report_id, "created_at": doc["created_at"]}
+
+
+@app.get("/api/reports/{report_id}")
+async def get_report(report_id: str):
+    doc = await db.reports.find_one({"id": report_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Report not found")
+    return doc
+
+
+@app.get("/api/reports")
+async def list_reports(limit: int = 20):
+    docs = await db.reports.find(
+        {}, {"_id": 0, "id": 1, "lake_name": 1, "created_at": 1, "point": 1,
+             "result.insights.health_status": 1}
+    ).sort("created_at", -1).to_list(limit)
+    return docs

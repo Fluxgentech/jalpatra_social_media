@@ -24,34 +24,28 @@ export default function Report() {
   const pdfRef = useRef(null);
 
   useEffect(() => {
-    const raw = sessionStorage.getItem(`report:${id}`);
-    if (!raw) {
-      toast.error("Report not found. Analyze a lake first.");
-      return;
-    }
-    const s = JSON.parse(raw);
-    setSession(s);
-
-    // Kick off terrain (bathymetry) + water history in background
-    setLoadingExtras(true);
-    (async () => {
-      try {
-        const t = await api.terrain(s.boundary.geojson, 32);
-        setTerrain(t);
+    api.getReport(id).then(s => {
+      setSession(s);
+      setLoadingExtras(true);
+      (async () => {
         try {
-          const wh = await api.waterHistory(
-            s.boundary.geojson, 5,
-            t?.hypsometric_curve?.[t?.hypsometric_curve?.length - 1]?.volume_mcm || null,
-            t?.elevation_grid || null,
-            t?.x_coords || null,
-            t?.y_coords || null,
-            t?.hypsometric_curve || null,
-          );
-          setWaterHist(wh);
-        } catch (e) { console.warn("water-history failed", e); }
-      } catch (e) { console.warn("terrain failed", e); }
-      setLoadingExtras(false);
-    })();
+          const t = await api.terrain(s.boundary.geojson, 32);
+          setTerrain(t);
+          try {
+            const wh = await api.waterHistory(
+              s.boundary.geojson, 5,
+              t?.hypsometric_curve?.[t?.hypsometric_curve?.length - 1]?.volume_mcm || null,
+              t?.elevation_grid || null,
+              t?.x_coords || null,
+              t?.y_coords || null,
+              t?.hypsometric_curve || null,
+            );
+            setWaterHist(wh);
+          } catch (e) { console.warn("water-history failed", e); }
+        } catch (e) { console.warn("terrain failed", e); }
+        setLoadingExtras(false);
+      })();
+    }).catch(() => toast.error("Report not found. Analyze a lake first."));
   }, [id]);
 
   const downloadPdf = async () => {
