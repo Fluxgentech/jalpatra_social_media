@@ -28,6 +28,8 @@ export default function Analyze() {
   const [polygonCoords, setPolygonCoords] = useState([]); // for LakeMap render
   const [phase, setPhase] = useState("idle"); // idle | validating | boundary_ready | analyzing
   const [stepIdx, setStepIdx] = useState(0);
+  const [editMode, setEditMode] = useState(false);
+  const [autoPolygon, setAutoPolygon] = useState([]); // remember auto for restore
 
   useEffect(() => {
     if (phase !== "analyzing") return;
@@ -57,6 +59,11 @@ export default function Analyze() {
 
   const handleMapClick = async (latlng) => {
     if (phase === "analyzing") return;
+    // Edit mode: append vertex to boundary polygon
+    if (editMode) {
+      setPolygonCoords((p) => [...p, { lat: latlng.lat, lng: latlng.lng }]);
+      return;
+    }
     setPoint({ lat: latlng.lat, lng: latlng.lng });
     setBoundary(null);
     setPolygonCoords([]);
@@ -80,6 +87,7 @@ export default function Analyze() {
       if (feat?.geometry?.coordinates?.[0]) {
         const coords = feat.geometry.coordinates[0].map(([lng, lat]) => ({ lat, lng }));
         setPolygonCoords(coords);
+        setAutoPolygon(coords);
       }
       setPhase("boundary_ready");
       toast.success(`Boundary extracted · ${(b?.area_km2 || 0).toFixed(3)} km²`);
@@ -94,12 +102,30 @@ export default function Analyze() {
     if (!boundary) return;
     setPhase("analyzing");
     try {
-      const result = await api.analyze(boundary.geojson, lakeName || "Unnamed Lake");
-      // Persist to Mongo, then navigate
+      // If user edited boundary, rebuild GeoJSON from polygonCoords
+      let geoToUse = boundary.geojson;
+      let boundaryToSave = boundary;
+      const edited = polygonCoords.length >= 3 && (
+        polygonCoords.length !== autoPolygon.length ||
+        polygonCoords.some((p, i) => autoPolygon[i] && (Math.abs(p.lat - autoPolygon[i].lat) > 1e-9 || Math.abs(p.lng - autoPolygon[i].lng) > 1e-9))
+      );
+      if (edited) {
+        const ring = polygonCoords.map(p => [p.lng, p.lat]);
+        // close ring
+        if (ring.length && (ring[0][0] !== ring[ring.length - 1][0] || ring[0][1] !== ring[ring.length - 1][1])) {
+          ring.push(ring[0]);
+        }
+        geoToUse = {
+          type: "FeatureCollection",
+          features: [{ type: "Feature", properties: { source: "user_edited" }, geometry: { type: "Polygon", coordinates: [ring] } }],
+        };
+        boundaryToSave = { ...boundary, geojson: geoToUse, source: "user_edited" };
+      }
+      const result = await api.analyze(geoToUse, lakeName || "Unnamed Lake");
       const saved = await api.saveReport({
         lake_name: lakeName || "Unnamed Lake",
         point,
-        boundary,
+        boundary: boundaryToSave,
         validation,
         result,
       });
@@ -221,7 +247,34 @@ export default function Analyze() {
               <div className="font-mono text-[10px] uppercase tracking-widest text-[#5B7A5D]">// boundary extracted</div>
               <div className="mt-2 font-mono text-sm text-[#1C3326]">
                 <div>area · <span className="text-[#C85A3C]">{boundary.area_km2?.toFixed(3)} km²</span></div>
-                <div>source · {boundary.source}</div>
+                <div>vertices · {polygonCoords.length}{polygonCoords !== autoPolygon && autoPolygon.length ? " · edited" : ""}</div>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button
+                  data-testid="btn-edit-boundary"
+                  onClick={() => setEditMode(m => !m)}
+                  className={"border px-3 py-2 text-xs font-medium transition-colors " + (editMode ? "bg-[#C85A3C] text-white border-[#C85A3C]" : "border-[#1C3326] text-[#1C3326] hover:bg-[#1C3326] hover:text-[#F7F5F0]")}
+                >
+                  {editMode ? "Editing… click map" : "Edit boundary"}
+                </button>
+                <button
+                  data-testid="btn-clear-boundary"
+                  onClick={() => setPolygonCoords([])}
+                  disabled={polygonCoords.length === 0}
+                  className="border border-[#E3E0D8] px-3 py-2 text-xs text-[#1C3326] hover:border-[#1C3326] disabled:opacity-40"
+                >Clear</button>
+                <button
+                  data-testid="btn-undo-vertex"
+                  onClick={() => setPolygonCoords(p => p.slice(0, -1))}
+                  disabled={polygonCoords.length === 0}
+                  className="border border-[#E3E0D8] px-3 py-2 text-xs text-[#1C3326] hover:border-[#1C3326] disabled:opacity-40"
+                >Undo</button>
+                <button
+                  data-testid="btn-restore-auto"
+                  onClick={() => { setPolygonCoords(autoPolygon); setEditMode(false); }}
+                  disabled={autoPolygon.length === 0}
+                  className="border border-[#E3E0D8] px-3 py-2 text-xs text-[#1C3326] hover:border-[#1C3326] disabled:opacity-40"
+                >Restore auto</button>
               </div>
             </div>
           )}
@@ -254,7 +307,7 @@ export default function Analyze() {
             />
             <div className="absolute top-3 left-3 z-[1000] pointer-events-none">
               <div className="bg-[#1C3326] text-[#F7F5F0] px-3 py-2 font-mono text-[10px] uppercase tracking-widest">
-                Click any lake · India
+                {editMode ? "Editing · click map to add vertex" : "Click any lake · India"}
               </div>
             </div>
           </div>
