@@ -43,7 +43,7 @@ export default function Analyze() {
   // Load default suggestions on mount — none (global search needs a query)
   useEffect(() => { setSuggestions([]); }, []);
 
-  // Debounced search — hit Nominatim via backend
+  // Debounced search — curated Indian lakes + Open-Meteo fallback (via backend)
   useEffect(() => {
     if (!lakeName || lakeName.trim().length < 3) { setSuggestions([]); return; }
     const t = setTimeout(() => {
