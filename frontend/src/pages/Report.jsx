@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import {
   LineChart, Line, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer,
 } from "recharts";
+import Terrain3D from "../components/Terrain3D";
 import { Download, Share2, ArrowLeft, MapPin, Loader2, Sparkles, IndianRupee, Waves, Mountain } from "lucide-react";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
@@ -120,11 +121,11 @@ export default function Report() {
     volume: +h.volume_mcm.toFixed(2),
   }));
 
-  const waterHistData = (waterHist?.monthly || []).map(m => ({
-    date: m.date?.slice(0, 7),
+  const waterHistData = (waterHist?.monthly_data || waterHist?.monthly || []).map(m => ({
+    date: (m.date || "").slice(0, 7),
     area: m.water_area_km2,
     volume: m.volume_mcm,
-    elev: m.elevation_m,
+    elev: m.water_surface_elev_m ?? m.elevation_m,
   }));
 
   return (
@@ -224,10 +225,15 @@ export default function Report() {
             {terrain && (
               <>
                 <div className="grid grid-cols-3 gap-3 mb-3 font-mono text-[10px]">
-                  <Stat label="Max depth" val={`${terrain.max_depth_m?.toFixed(1)} m`} />
-                  <Stat label="Mean depth" val={`${terrain.mean_depth_m?.toFixed(1)} m`} />
-                  <Stat label="Volume" val={`${terrain.total_volume_mcm?.toFixed(2)} MCM`} />
+                  <Stat label="Max depth" val={terrain.max_depth_m != null ? `${terrain.max_depth_m.toFixed(1)} m` : "—"} />
+                  <Stat label="Mean depth" val={terrain.mean_depth_m != null ? `${terrain.mean_depth_m.toFixed(1)} m` : "—"} />
+                  <Stat label="Volume" val={((terrain.total_volume_mcm ?? terrain.volume_estimate_mcm) != null) ? `${(terrain.total_volume_mcm ?? terrain.volume_estimate_mcm).toFixed(2)} MCM` : "—"} />
                 </div>
+                {terrain.elevation_grid && terrain.elevation_grid.length > 0 && (
+                  <div className="border border-[#E3E0D8] mb-3">
+                    <Terrain3D elevationGrid={terrain.elevation_grid} waterSurface={terrain.water_surface_elevation} />
+                  </div>
+                )}
                 <ResponsiveContainer width="100%" height={180}>
                   <LineChart data={bathyData} margin={{ top: 4, right: 8, left: -12, bottom: 0 }}>
                     <CartesianGrid stroke="#E3E0D8" vertical={false} />
@@ -252,8 +258,8 @@ export default function Report() {
             {waterHist && (
               <>
                 <div className="grid grid-cols-2 gap-3 mb-3 font-mono text-[10px]">
-                  <Stat label="Months" val={waterHist.monthly?.length || 0} />
-                  <Stat label="Method" val={waterHist.elevation_source || "hypso"} />
+                  <Stat label="Months" val={(waterHist.monthly_data || waterHist.monthly || []).length} />
+                  <Stat label="Method" val={waterHist.elevation_source || (waterHist.monthly_data?.[0]?.elev_source) || "hypso"} />
                 </div>
                 <ResponsiveContainer width="100%" height={200}>
                   <AreaChart data={waterHistData} margin={{ top: 4, right: 8, left: -12, bottom: 0 }}>
